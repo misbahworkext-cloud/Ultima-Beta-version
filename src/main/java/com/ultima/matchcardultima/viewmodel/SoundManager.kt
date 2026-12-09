@@ -15,37 +15,44 @@ enum class SoundEffect {
     PURCHASE,
     SHIELD,
     VIEW,
-    HINT
+    HINT,
+    LOSE
 }
 
-class SoundManager(context: Context) {
+object SoundManager {
 
-    private val appContext = context.applicationContext
+    private var initialized = false
+    private lateinit var appContext: Context
 
     private var sfxEnabled: Boolean = true
     private var musicEnabled: Boolean = true
     private var allowMusicInCurrentContext: Boolean = true
     private var isInBackground: Boolean = false
+    private var sfxVolume: Float = 1f
+    private var musicVolume: Float = 0.45f
 
-    private val soundPool: SoundPool
+    private var soundPool: SoundPool? = null
     private val soundMap = mutableMapOf<SoundEffect, Int>()
     private var loadedSounds = 0
     private var isSoundPoolReady = false
-
     private var musicPlayer: MediaPlayer? = null
 
-    init {
+    fun init(context: Context) {
+        if (initialized) return
+        initialized = true
+        appContext = context.applicationContext
+
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        soundPool = SoundPool.Builder()
+        val pool = SoundPool.Builder()
             .setMaxStreams(6)
             .setAudioAttributes(attrs)
             .build()
 
-        soundPool.setOnLoadCompleteListener { _, _, status ->
+        pool.setOnLoadCompleteListener { _, _, status ->
             if (status == 0) {
                 loadedSounds++
                 if (loadedSounds >= soundMap.size) {
@@ -54,6 +61,7 @@ class SoundManager(context: Context) {
             }
         }
 
+        soundPool = pool
         registerSound(SoundEffect.FLIP, R.raw.sfx_flip)
         registerSound(SoundEffect.MATCH, R.raw.sfx_match)
         registerSound(SoundEffect.MISS, R.raw.sfx_miss)
@@ -63,16 +71,26 @@ class SoundManager(context: Context) {
         registerSound(SoundEffect.SHIELD, R.raw.sfx_shield)
         registerSound(SoundEffect.VIEW, R.raw.sfx_view)
         registerSound(SoundEffect.HINT, R.raw.sfx_hint)
+        registerSound(SoundEffect.LOSE, R.raw.sfx_miss)
     }
 
     private fun registerSound(effect: SoundEffect, resId: Int) {
-        soundMap[effect] = soundPool.load(appContext, resId, 1)
+        val id = soundPool?.load(appContext, resId, 1)
+        if (id != null) {
+            soundMap[effect] = id
+        }
     }
 
     fun updateSettings(soundEffectsOn: Boolean, backgroundMusicOn: Boolean) {
         sfxEnabled = soundEffectsOn
         musicEnabled = backgroundMusicOn
         syncMusicPlayback()
+    }
+
+    fun updateVolumes(newSfxVolume: Float, newMusicVolume: Float) {
+        sfxVolume = newSfxVolume.coerceIn(0f, 1f)
+        musicVolume = newMusicVolume.coerceIn(0f, 1f)
+        musicPlayer?.setVolume(musicVolume, musicVolume)
     }
 
     fun setGameplayMusicActive(inGameplay: Boolean) {
@@ -101,7 +119,7 @@ class SoundManager(context: Context) {
     fun playSfx(effect: SoundEffect) {
         if (isInBackground || !sfxEnabled || !isSoundPoolReady) return
         val soundId = soundMap[effect] ?: return
-        soundPool.play(soundId, 1f, 1f, 1, 0, 1f)
+        soundPool?.play(soundId, sfxVolume, sfxVolume, 1, 0, 1f)
     }
 
     fun startOrResumeMusic() {
@@ -110,7 +128,7 @@ class SoundManager(context: Context) {
         if (musicPlayer == null) {
             musicPlayer = MediaPlayer.create(appContext, R.raw.bgm_ultima)?.apply {
                 isLooping = true
-                setVolume(0.45f, 0.45f)
+                setVolume(musicVolume, musicVolume)
             }
         }
 
@@ -128,7 +146,6 @@ class SoundManager(context: Context) {
                     player.pause()
                 }
             } catch (_: IllegalStateException) {
-                // Ignore if already paused or released
             }
         }
     }
@@ -138,10 +155,14 @@ class SoundManager(context: Context) {
         try {
             musicPlayer?.stop()
         } catch (_: IllegalStateException) {
-            // Ignore
         }
         musicPlayer?.release()
         musicPlayer = null
-        soundPool.release()
+        soundPool?.release()
+        soundPool = null
+        soundMap.clear()
+        loadedSounds = 0
+        isSoundPoolReady = false
+        initialized = false
     }
 }
