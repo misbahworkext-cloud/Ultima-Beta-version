@@ -7,11 +7,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ultima.matchcardultima.model.AchievementDef
+import com.ultima.matchcardultima.model.Achievements
 import com.ultima.matchcardultima.model.CardItem
 import com.ultima.matchcardultima.model.GameUiState
 import com.ultima.matchcardultima.model.PowerUpCosts
 import com.ultima.matchcardultima.model.ScreenRoute
 import com.ultima.matchcardultima.model.StageTwoLevels
+import com.ultima.matchcardultima.model.UltimaSymbols
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -20,62 +24,107 @@ import org.json.JSONObject
 class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("ultima_save_prefs", Context.MODE_PRIVATE)
-    private val soundManager = SoundManager(application)
+    private val statsPrefs = application.getSharedPreferences("ultima_stats_prefs", Context.MODE_PRIVATE)
+    private var timerJob: Job? = null
 
     var uiState by mutableStateOf(GameUiState())
         private set
 
-    private val baseSymbols = listOf(
-        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"
-    )
-
     init {
+        SoundManager.init(application)
         restoreSavedProgress()
-        soundManager.setGameplayMusicActive(uiState.currentScreen == ScreenRoute.GAME)
-        soundManager.updateSettings(
+        SoundManager.setGameplayMusicActive(uiState.currentScreen == ScreenRoute.GAME)
+        SoundManager.updateSettings(
             soundEffectsOn = uiState.soundAndHapticsEnabled,
             backgroundMusicOn = uiState.musicEnabled
         )
+        SoundManager.updateVolumes(uiState.sfxVolume, uiState.musicVolume)
     }
+
+    override fun onCleared() {
+        timerJob?.cancel()
+        SoundManager.release()
+        super.onCleared()
+    }
+
+    // ------------------------------------------------------------------
+    // Sound & volume
+    // ------------------------------------------------------------------
 
     fun setSoundEffectsEnabled(enabled: Boolean) {
         uiState = uiState.copy(soundAndHapticsEnabled = enabled)
         prefs.edit().putBoolean("sound_haptics", enabled).apply()
-        soundManager.updateSettings(
+        SoundManager.updateSettings(
             soundEffectsOn = enabled,
             backgroundMusicOn = uiState.musicEnabled
         )
         if (enabled) {
-            soundManager.playSfx(SoundEffect.FLIP)
+            SoundManager.playSfx(SoundEffect.FLIP)
         }
     }
 
     fun setMusicEnabled(enabled: Boolean) {
         uiState = uiState.copy(musicEnabled = enabled)
         prefs.edit().putBoolean("music_enabled", enabled).apply()
-        soundManager.updateSettings(
+        SoundManager.updateSettings(
             soundEffectsOn = uiState.soundAndHapticsEnabled,
             backgroundMusicOn = enabled
         )
     }
 
+    fun setSfxVolume(volume: Float) {
+        val safe = volume.coerceIn(0f, 1f)
+        uiState = uiState.copy(sfxVolume = safe)
+        prefs.edit().putFloat("sfx_volume", safe).apply()
+        SoundManager.updateVolumes(safe, uiState.musicVolume)
+        if (safe > 0f && !uiState.soundAndHapticsEnabled) {
+            setSoundEffectsEnabled(true)
+        }
+        if (safe > 0f) {
+            SoundManager.playSfx(SoundEffect.FLIP)
+        }
+    }
+
+    fun setMusicVolume(volume: Float) {
+        val safe = volume.coerceIn(0f, 1f)
+        uiState = uiState.copy(musicVolume = safe)
+        prefs.edit().putFloat("music_volume", safe).apply()
+        SoundManager.updateVolumes(uiState.sfxVolume, safe)
+        if (safe > 0f && !uiState.musicEnabled) {
+            setMusicEnabled(true)
+        } else if (safe == 0f && uiState.musicEnabled) {
+            setMusicEnabled(false)
+        }
+    }
+
     fun onAppPaused() {
-        soundManager.pauseMusic()
+        SoundManager.pauseMusic()
     }
 
     fun onAppResumed() {
-        soundManager.startOrResumeMusic()
+        SoundManager.onAppForeground()
     }
 
-    override fun onCleared() {
-        soundManager.release()
-        super.onCleared()
+    fun clearAchievementToast() {
+        if (uiState.achievementToast != null) {
+            uiState = uiState.copy(achievementToast = null)
+        }
     }
+
+    fun clearStreakMessage() {
+        if (uiState.streakMessage != null) {
+            uiState = uiState.copy(streakMessage = null)
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Navigation
+    // ------------------------------------------------------------------
 
     fun openHome() {
-        soundManager.playSfx(SoundEffect.FLIP)
+        SoundManager.playSfx(SoundEffect.FLIP)
         saveSavedProgress()
-        soundManager.setGameplayMusicActive(false)
+        SoundManager.setGameplayMusicActive(false)
         uiState = uiState.copy(
             currentScreen = ScreenRoute.HOME,
             shopMessage = null,
@@ -84,9 +133,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openLevels() {
-        soundManager.playSfx(SoundEffect.FLIP)
+        SoundManager.playSfx(SoundEffect.FLIP)
         saveSavedProgress()
-        soundManager.setGameplayMusicActive(false)
+        SoundManager.setGameplayMusicActive(false)
         uiState = uiState.copy(
             currentScreen = ScreenRoute.LEVELS,
             shopMessage = null,
@@ -95,9 +144,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openShop() {
-        soundManager.playSfx(SoundEffect.FLIP)
+        SoundManager.playSfx(SoundEffect.FLIP)
         saveSavedProgress()
-        soundManager.setGameplayMusicActive(false)
+        SoundManager.setGameplayMusicActive(false)
         uiState = uiState.copy(
             currentScreen = ScreenRoute.SHOP,
             shopMessage = null,
@@ -106,9 +155,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openLeaderboard() {
-        soundManager.playSfx(SoundEffect.FLIP)
+        SoundManager.playSfx(SoundEffect.FLIP)
         saveSavedProgress()
-        soundManager.setGameplayMusicActive(false)
+        SoundManager.setGameplayMusicActive(false)
         uiState = uiState.copy(
             currentScreen = ScreenRoute.LEADERBOARD,
             shopMessage = null,
@@ -116,35 +165,32 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun setTwoPlayerMode(enabled: Boolean) {
-        uiState = uiState.copy(isTwoPlayerMode = enabled)
+    fun openTwoPlayer() {
+        SoundManager.playSfx(SoundEffect.FLIP)
         saveSavedProgress()
+        SoundManager.setGameplayMusicActive(false)
+        uiState = uiState.copy(
+            currentScreen = ScreenRoute.TWO_PLAYER,
+            shopMessage = null,
+            powerUpMessage = null
+        )
     }
 
-    fun toggleSoundAndHaptics() {
-        setSoundEffectsEnabled(!uiState.soundAndHapticsEnabled)
-    }
+    // ------------------------------------------------------------------
+    // Level lifecycle
+    // ------------------------------------------------------------------
 
     fun startPlay(levelNumber: Int = uiState.unlockedLevel.coerceAtLeast(1)) {
-        soundManager.playSfx(SoundEffect.FLIP)
-        soundManager.setGameplayMusicActive(true)
-        val safeLevelNumber = levelNumber.coerceIn(1, StageTwoLevels.levels.size)
-        val config = StageTwoLevels.levels.firstOrNull { it.levelNumber == safeLevelNumber }
-            ?: StageTwoLevels.levels.first()
+        SoundManager.playSfx(SoundEffect.FLIP)
+        SoundManager.setGameplayMusicActive(true)
+        timerJob?.cancel()
 
-        val pairCount = ((config.rows * config.columns) / 2).coerceIn(2, baseSymbols.size)
-        val deckSymbols = (baseSymbols.take(pairCount) + baseSymbols.take(pairCount))
-            .shuffled()
-            .take(config.rows * config.columns)
+        val config = StageTwoLevels.configFor(levelNumber)
+        val symbols = UltimaSymbols.forLevel(config.levelNumber, config.pairCount)
+        val deckSymbols = (symbols + symbols).shuffled()
 
         val newCards = deckSymbols.mapIndexed { index, symbol ->
-            CardItem(
-                id = index,
-                symbol = symbol,
-                isFaceUp = false,
-                isMatched = false,
-                isHinted = false
-            )
+            CardItem(id = index, symbol = symbol)
         }
 
         uiState = uiState.copy(
@@ -157,6 +203,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             selectedCardIds = emptyList(),
             isCheckingMatch = false,
             isLevelComplete = false,
+            isLevelFailed = false,
             isAllLevelsComplete = false,
             hasInProgressGame = false,
             lastEarnedStars = 0,
@@ -166,31 +213,53 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             comboStreak = 0,
             powerUpMessage = null,
             shopMessage = null,
-            currentPlayer = 1,
-            playerOneScore = 0,
-            playerTwoScore = 0
+            isPreview = true,
+            isPaused = false,
+            timeLimitSeconds = config.timeLimitSeconds,
+            timeRemainingSeconds = config.timeLimitSeconds ?: 0,
+            moveLimit = config.moveLimit,
+            failReason = null,
+            streakMessage = null
         )
 
         clearMidGameSnapshot()
         saveSavedProgress()
+
+        viewModelScope.launch {
+            val previewMs = if (newCards.size >= 36) 1500L else 1200L
+            delay(previewMs)
+            if (uiState.currentLevel == config.levelNumber && uiState.currentScreen == ScreenRoute.GAME) {
+                uiState = uiState.copy(isPreview = false)
+                startTimerIfNeeded()
+                saveSavedProgress()
+            }
+        }
     }
 
     fun continueGame() {
-        soundManager.playSfx(SoundEffect.FLIP)
+        SoundManager.playSfx(SoundEffect.FLIP)
         if (uiState.hasInProgressGame && !uiState.isLevelComplete && uiState.cards.isNotEmpty()) {
-            soundManager.setGameplayMusicActive(true)
+            SoundManager.setGameplayMusicActive(true)
             uiState = uiState.copy(
                 currentScreen = ScreenRoute.GAME,
-                isTwoPlayerMode = false,
+                isPreview = false,
+                isPaused = false,
                 shopMessage = null,
                 powerUpMessage = null
             )
+            startTimerIfNeeded()
         } else {
             startPlay(uiState.unlockedLevel.coerceAtLeast(1))
         }
     }
 
     fun restartLevel() {
+        if (uiState.streak > 0) {
+            uiState = uiState.copy(
+                streak = 0,
+                streakMessage = "Streak reset \u2014 start a new run!"
+            )
+        }
         startPlay(uiState.currentLevel)
     }
 
@@ -203,15 +272,62 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         startPlay(nextNum)
     }
 
+    fun setPaused(paused: Boolean) {
+        if (uiState.isLevelComplete || uiState.isLevelFailed) return
+        uiState = uiState.copy(isPaused = paused)
+    }
+
+    private fun startTimerIfNeeded() {
+        timerJob?.cancel()
+        if (uiState.timeLimitSeconds == null) return
+        if (uiState.isLevelComplete || uiState.isLevelFailed) return
+
+        timerJob = viewModelScope.launch {
+            while (uiState.timeRemainingSeconds > 0 &&
+                !uiState.isLevelComplete &&
+                !uiState.isLevelFailed &&
+                uiState.currentScreen == ScreenRoute.GAME
+            ) {
+                delay(1000L)
+                if (uiState.isPaused || uiState.isPreview) continue
+                if (uiState.timeRemainingSeconds <= 0) break
+                uiState = uiState.copy(timeRemainingSeconds = uiState.timeRemainingSeconds - 1)
+                if (uiState.timeRemainingSeconds <= 0) {
+                    failLevel("Time ran out!")
+                }
+            }
+        }
+    }
+
+    private fun failLevel(reason: String) {
+        timerJob?.cancel()
+        SoundManager.playSfx(SoundEffect.LOSE)
+        SoundManager.setGameplayMusicActive(false)
+        uiState = uiState.copy(
+            isLevelFailed = true,
+            hasInProgressGame = false,
+            failReason = reason,
+            isPaused = false,
+            streak = 0,
+            streakMessage = "Streak lost \u2014 try again!"
+        )
+        clearMidGameSnapshot()
+        saveSavedProgress()
+    }
+
+    // ------------------------------------------------------------------
+    // Gameplay
+    // ------------------------------------------------------------------
+
     fun onCardClicked(cardId: Int) {
         val s = uiState
-        if (s.isCheckingMatch || s.isLevelComplete || s.isPeeking) return
+        if (s.isCheckingMatch || s.isLevelComplete || s.isLevelFailed || s.isPeeking || s.isPreview || s.isPaused) return
         if (cardId in s.selectedCardIds) return
 
         val target = s.cards.firstOrNull { it.id == cardId } ?: return
         if (target.isFaceUp || target.isMatched) return
 
-        soundManager.playSfx(SoundEffect.FLIP)
+        SoundManager.playSfx(SoundEffect.FLIP)
 
         val flippedCards = s.cards.map { card ->
             if (card.id == cardId) card.copy(isFaceUp = true, isHinted = false) else card
@@ -256,56 +372,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             val nextCombo = s.comboStreak + 1
-            val p1Score = if (s.isTwoPlayerMode && s.currentPlayer == 1) s.playerOneScore + 1 else s.playerOneScore
-            val p2Score = if (s.isTwoPlayerMode && s.currentPlayer == 2) s.playerTwoScore + 1 else s.playerTwoScore
             val allMatched = matchedCards.all { it.isMatched }
 
             if (allMatched) {
-                soundManager.playSfx(SoundEffect.COMPLETE)
-                soundManager.setGameplayMusicActive(false)
-                val levelConfig = StageTwoLevels.levels.firstOrNull { it.levelNumber == s.currentLevel }
-                val targetMoves = levelConfig?.targetMoves ?: 12
-                val earnedStars = when {
-                    nextMoves <= targetMoves -> 3
-                    nextMoves <= targetMoves + 5 -> 2
-                    else -> 1
-                }
-                val bonusComboCoins = (nextCombo * 3).coerceAtMost(24)
-                val earnedCoins = (levelConfig?.rewardCoins ?: 25) + bonusComboCoins
-                val prevStars = s.levelStars[s.currentLevel] ?: 0
-                val updatedStars = s.levelStars + (s.currentLevel to maxOf(prevStars, earnedStars))
-                val nextUnlocked = if (s.currentLevel < StageTwoLevels.levels.size) {
-                    maxOf(s.unlockedLevel, s.currentLevel + 1)
-                } else {
-                    s.unlockedLevel
-                }
-                val isAllComplete = s.currentLevel == StageTwoLevels.levels.size
-
-                uiState = s.copy(
-                    cards = matchedCards,
-                    selectedCardIds = emptyList(),
-                    moves = nextMoves,
-                    isCheckingMatch = false,
-                    isLevelComplete = true,
-                    isAllLevelsComplete = isAllComplete,
-                    hasInProgressGame = false,
-                    lastEarnedStars = earnedStars,
-                    lastEarnedCoins = earnedCoins,
-                    coins = s.coins + earnedCoins,
-                    levelStars = updatedStars,
-                    unlockedLevel = nextUnlocked,
-                    comboStreak = nextCombo,
-                    playerOneScore = p1Score,
-                    playerTwoScore = p2Score,
-                    powerUpMessage = null
-                )
-                clearMidGameSnapshot()
-                saveSavedProgress()
+                completeLevel(matchedCards, nextMoves, nextCombo)
             } else {
                 if (nextCombo >= 3) {
-                    soundManager.playSfx(SoundEffect.HATRIC)
+                    SoundManager.playSfx(SoundEffect.HATRIC)
                 } else {
-                    soundManager.playSfx(SoundEffect.MATCH)
+                    SoundManager.playSfx(SoundEffect.MATCH)
                 }
                 uiState = s.copy(
                     cards = matchedCards,
@@ -313,21 +388,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     moves = nextMoves,
                     isCheckingMatch = false,
                     hasInProgressGame = true,
-                    comboStreak = nextCombo,
-                    playerOneScore = p1Score,
-                    playerTwoScore = p2Score
+                    comboStreak = nextCombo
                 )
                 saveSavedProgress()
             }
         } else {
-            soundManager.playSfx(SoundEffect.MISS)
+            SoundManager.playSfx(SoundEffect.MISS)
             val shieldProtected = s.hasShield
             val nextCombo = if (shieldProtected) s.comboStreak else 0
-            val nextTurnPlayer = if (s.isTwoPlayerMode) {
-                if (s.currentPlayer == 1) 2 else 1
-            } else {
-                s.currentPlayer
-            }
 
             uiState = s.copy(
                 cards = flippedCards,
@@ -337,7 +405,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 hasInProgressGame = true,
                 hasShield = false,
                 comboStreak = nextCombo,
-                currentPlayer = nextTurnPlayer,
                 powerUpMessage = if (shieldProtected) "Shield protected your combo streak!" else s.powerUpMessage
             )
 
@@ -350,23 +417,110 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         card
                     }
                 }
-                uiState = uiState.copy(
-                    cards = resetCards,
-                    selectedCardIds = emptyList(),
-                    isCheckingMatch = false,
-                    hasInProgressGame = true
-                )
-                saveSavedProgress()
+                val moveLimit = uiState.moveLimit
+                val outOfMoves = moveLimit != null && nextMoves >= moveLimit &&
+                    resetCards.any { !it.isMatched }
+                if (outOfMoves) {
+                    uiState = uiState.copy(
+                        cards = resetCards,
+                        selectedCardIds = emptyList(),
+                        isCheckingMatch = false
+                    )
+                    failLevel("Out of moves!")
+                } else {
+                    uiState = uiState.copy(
+                        cards = resetCards,
+                        selectedCardIds = emptyList(),
+                        isCheckingMatch = false,
+                        hasInProgressGame = true
+                    )
+                    saveSavedProgress()
+                }
             }
         }
     }
+
+    private fun completeLevel(matchedCards: List<CardItem>, nextMoves: Int, nextCombo: Int) {
+        timerJob?.cancel()
+        SoundManager.playSfx(SoundEffect.COMPLETE)
+        SoundManager.setGameplayMusicActive(false)
+
+        val levelNumber = uiState.currentLevel
+        val config = StageTwoLevels.configFor(levelNumber)
+        val earnedStars = StageTwoLevels.starsFor(levelNumber, nextMoves)
+
+        val starBonus = when (earnedStars) {
+            3 -> 6
+            2 -> 3
+            else -> 0
+        }
+        val comboBonus = (nextCombo * 2).coerceAtMost(12)
+
+        val nextStreak = uiState.streak + 1
+        val streakBonus = when {
+            nextStreak % 10 == 0 -> 50
+            nextStreak % 5 == 0 -> 25
+            nextStreak % 3 == 0 -> 10
+            else -> 0
+        }
+        val streakMessage = when {
+            streakBonus > 0 -> "\uD83D\uDD25 $nextStreak in a row! +$streakBonus bonus coins"
+            nextStreak >= 2 -> "\uD83D\uDD25 $nextStreak level streak"
+            else -> null
+        }
+
+        val earnedCoins = config.rewardCoins + starBonus + comboBonus + streakBonus
+        val prevStars = uiState.levelStars[levelNumber] ?: 0
+        val updatedStars = uiState.levelStars + (levelNumber to maxOf(prevStars, earnedStars))
+        val nextUnlocked = if (levelNumber < StageTwoLevels.levels.size) {
+            maxOf(uiState.unlockedLevel, levelNumber + 1)
+        } else {
+            uiState.unlockedLevel
+        }
+        val isAllComplete = levelNumber == StageTwoLevels.levels.size
+        val bestStreak = maxOf(uiState.bestStreak, nextStreak)
+
+        uiState = uiState.copy(
+            cards = matchedCards,
+            selectedCardIds = emptyList(),
+            moves = nextMoves,
+            isCheckingMatch = false,
+            isLevelComplete = true,
+            isAllLevelsComplete = isAllComplete,
+            hasInProgressGame = false,
+            lastEarnedStars = earnedStars,
+            lastEarnedCoins = earnedCoins,
+            coins = uiState.coins + earnedCoins,
+            levelStars = updatedStars,
+            unlockedLevel = nextUnlocked,
+            comboStreak = nextCombo,
+            streak = nextStreak,
+            bestStreak = bestStreak,
+            streakMessage = streakMessage,
+            powerUpMessage = null,
+            isPaused = false
+        )
+
+        statsPrefs.edit()
+            .putInt("total_coins_earned", statsPrefs.getInt("total_coins_earned", 0) + earnedCoins)
+            .putInt("best_streak", bestStreak)
+            .apply()
+
+        clearMidGameSnapshot()
+        checkAchievements()
+        saveSavedProgress()
+    }
+
+    // ------------------------------------------------------------------
+    // Power-ups
+    // ------------------------------------------------------------------
 
     fun buyPeek() {
         if (uiState.coins < PowerUpCosts.PEEK) {
             uiState = uiState.copy(shopMessage = "Not enough coins for Peek!")
             return
         }
-        soundManager.playSfx(SoundEffect.PURCHASE)
+        SoundManager.playSfx(SoundEffect.PURCHASE)
         uiState = uiState.copy(
             coins = uiState.coins - PowerUpCosts.PEEK,
             peekCount = uiState.peekCount + 1,
@@ -380,7 +534,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             uiState = uiState.copy(shopMessage = "Not enough coins for Hint!")
             return
         }
-        soundManager.playSfx(SoundEffect.PURCHASE)
+        SoundManager.playSfx(SoundEffect.PURCHASE)
         uiState = uiState.copy(
             coins = uiState.coins - PowerUpCosts.HINT,
             hintCount = uiState.hintCount + 1,
@@ -394,7 +548,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             uiState = uiState.copy(shopMessage = "Not enough coins for Shield!")
             return
         }
-        soundManager.playSfx(SoundEffect.PURCHASE)
+        SoundManager.playSfx(SoundEffect.PURCHASE)
         uiState = uiState.copy(
             coins = uiState.coins - PowerUpCosts.SHIELD,
             shieldCount = uiState.shieldCount + 1,
@@ -405,12 +559,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun usePeekPowerUp() {
         val s = uiState
-        if (s.peekCount <= 0 || s.isPeeking || s.isLevelComplete) {
+        if (s.peekCount <= 0 || s.isPeeking || s.isLevelComplete || s.isLevelFailed || s.isPaused) {
             uiState = s.copy(powerUpMessage = "No Peek power-ups left.")
             return
         }
 
-        soundManager.playSfx(SoundEffect.VIEW)
+        SoundManager.playSfx(SoundEffect.VIEW)
         uiState = s.copy(
             peekCount = s.peekCount - 1,
             isPeeking = true,
@@ -430,7 +584,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun useHintPowerUp() {
         val s = uiState
-        if (s.hintCount <= 0 || s.isLevelComplete) {
+        if (s.hintCount <= 0 || s.isLevelComplete || s.isLevelFailed) {
             uiState = s.copy(powerUpMessage = "No Hint power-ups left.")
             return
         }
@@ -447,7 +601,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        soundManager.playSfx(SoundEffect.HINT)
+        SoundManager.playSfx(SoundEffect.HINT)
         val hintPairIds = unmatched.filter { it.symbol == pairSymbol }.take(2).map { it.id }.toSet()
         val updatedCards = s.cards.map { card ->
             if (card.id in hintPairIds) card.copy(isHinted = true) else card
@@ -463,14 +617,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun useShieldPowerUp() {
         val s = uiState
-        if (s.shieldCount <= 0 || s.hasShield || s.isLevelComplete) {
+        if (s.shieldCount <= 0 || s.hasShield || s.isLevelComplete || s.isLevelFailed) {
             uiState = s.copy(
                 powerUpMessage = if (s.hasShield) "Shield is already active!" else "No Shield power-ups left."
             )
             return
         }
 
-        soundManager.playSfx(SoundEffect.SHIELD)
+        SoundManager.playSfx(SoundEffect.SHIELD)
         uiState = s.copy(
             shieldCount = s.shieldCount - 1,
             hasShield = true,
@@ -478,6 +632,90 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
         saveSavedProgress()
     }
+
+    // ------------------------------------------------------------------
+    // Achievements
+    // ------------------------------------------------------------------
+
+    val achievementDefs: List<AchievementDef> = Achievements.ALL
+
+    fun isAchievementUnlocked(id: String): Boolean {
+        return statsPrefs.getStringSet("unlocked_achievements", emptySet())?.contains(id) == true
+    }
+
+    val levelsCompleted: Int
+        get() = uiState.levelStars.count { it.value > 0 }
+
+    val totalStars: Int
+        get() = uiState.levelStars.values.sum()
+
+    private val threeStarLevels: Int
+        get() = uiState.levelStars.count { it.value == 3 }
+
+    private fun achievementCondition(id: String): Boolean = when (id) {
+        "first_match" -> levelsCompleted >= 1
+        "warming_up" -> levelsCompleted >= 5
+        "level_explorer" -> levelsCompleted >= 10
+        "half_way" -> levelsCompleted >= 50
+        "ultima_master" -> levelsCompleted >= StageTwoLevels.TOTAL_LEVELS
+        "star_collector" -> totalStars >= 30
+        "star_master" -> totalStars >= 90
+        "coin_collector" -> statsPrefs.getInt("total_coins_earned", 0) >= 1000
+        "on_fire" -> uiState.bestStreak >= 5
+        "unstoppable" -> uiState.bestStreak >= 10
+        "sharp_shooter" -> threeStarLevels >= 10
+        "duelist" -> statsPrefs.getInt("duel_wins_total", 0) >= 5
+        else -> false
+    }
+
+    fun achievementProgressLabel(id: String): String = when (id) {
+        "first_match" -> "${levelsCompleted.coerceAtLeast(1)}/1"
+        "warming_up" -> "${levelsCompleted.coerceAtMost(5)}/5"
+        "level_explorer" -> "${levelsCompleted.coerceAtMost(10)}/10"
+        "half_way" -> "${levelsCompleted.coerceAtMost(50)}/50"
+        "ultima_master" -> "${levelsCompleted.coerceAtMost(StageTwoLevels.TOTAL_LEVELS)}/${StageTwoLevels.TOTAL_LEVELS}"
+        "star_collector" -> "${totalStars.coerceAtMost(30)}/30"
+        "star_master" -> "${totalStars.coerceAtMost(90)}/90"
+        "coin_collector" -> "${statsPrefs.getInt("total_coins_earned", 0).coerceAtMost(1000)}/1000"
+        "on_fire" -> "${uiState.bestStreak.coerceAtMost(5)}/5"
+        "unstoppable" -> "${uiState.bestStreak.coerceAtMost(10)}/10"
+        "sharp_shooter" -> "${threeStarLevels.coerceAtMost(10)}/10"
+        "duelist" -> "${statsPrefs.getInt("duel_wins_total", 0).coerceAtMost(5)}/5"
+        else -> ""
+    }
+
+    private fun checkAchievements() {
+        val unlocked = statsPrefs.getStringSet("unlocked_achievements", emptySet())?.toMutableSet()
+            ?: mutableSetOf()
+        var newlyUnlocked: AchievementDef? = null
+
+        Achievements.ALL.forEach { def ->
+            if (def.id !in unlocked && achievementCondition(def.id)) {
+                unlocked.add(def.id)
+                if (newlyUnlocked == null) {
+                    newlyUnlocked = def
+                }
+                uiState = uiState.copy(coins = uiState.coins + def.coins)
+                statsPrefs.edit()
+                    .putInt("total_coins_earned", statsPrefs.getInt("total_coins_earned", 0) + def.coins)
+                    .apply()
+            }
+        }
+
+        if (unlocked.isNotEmpty()) {
+            statsPrefs.edit().putStringSet("unlocked_achievements", unlocked).apply()
+        }
+
+        newlyUnlocked?.let { def ->
+            uiState = uiState.copy(
+                achievementToast = "\uD83C\uDFC6 Achievement: ${def.name} (+${def.coins} \uD83E\uDE99)"
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Persistence
+    // ------------------------------------------------------------------
 
     private fun saveSavedProgress() {
         val s = uiState
@@ -495,8 +733,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             .putInt("shield_count", s.shieldCount)
             .putBoolean("sound_haptics", s.soundAndHapticsEnabled)
             .putBoolean("music_enabled", s.musicEnabled)
+            .putFloat("sfx_volume", s.sfxVolume)
+            .putFloat("music_volume", s.musicVolume)
+            .putInt("best_streak", s.bestStreak)
 
-        if (s.hasInProgressGame && !s.isLevelComplete && s.cards.isNotEmpty() && !s.isTwoPlayerMode) {
+        if (s.hasInProgressGame && !s.isLevelComplete && !s.isLevelFailed && s.cards.isNotEmpty()) {
             val cardsArray = JSONArray()
             s.cards.forEach { card ->
                 cardsArray.put(
@@ -517,6 +758,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 .putInt("saved_columns", s.columns)
                 .putInt("saved_combo", s.comboStreak)
                 .putBoolean("saved_shield", s.hasShield)
+                .putInt("saved_time_left", s.timeRemainingSeconds)
                 .putString("saved_cards_json", cardsArray.toString())
         } else {
             editor
@@ -575,6 +817,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val validMidGame = hasSavedMidGame && restoredCards.isNotEmpty()
+        val savedLevel = if (validMidGame) prefs.getInt("saved_level", 1) else 1
+        val savedConfig = StageTwoLevels.configFor(savedLevel)
 
         uiState = uiState.copy(
             currentScreen = ScreenRoute.HOME,
@@ -586,16 +830,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             shieldCount = prefs.getInt("shield_count", 1),
             soundAndHapticsEnabled = prefs.getBoolean("sound_haptics", true),
             musicEnabled = prefs.getBoolean("music_enabled", true),
-            currentLevel = if (validMidGame) prefs.getInt("saved_level", 1) else 1,
+            sfxVolume = prefs.getFloat("sfx_volume", 1f),
+            musicVolume = prefs.getFloat("music_volume", 0.45f),
+            streak = 0,
+            bestStreak = statsPrefs.getInt("best_streak", 0),
+            currentLevel = savedLevel,
             moves = if (validMidGame) prefs.getInt("saved_moves", 0) else 0,
-            rows = if (validMidGame) prefs.getInt("saved_rows", 4) else 4,
-            columns = if (validMidGame) prefs.getInt("saved_columns", 4) else 4,
+            rows = if (validMidGame) prefs.getInt("saved_rows", 4) else savedConfig.rows,
+            columns = if (validMidGame) prefs.getInt("saved_columns", 4) else savedConfig.columns,
             comboStreak = if (validMidGame) prefs.getInt("saved_combo", 0) else 0,
             hasShield = if (validMidGame) prefs.getBoolean("saved_shield", false) else false,
             cards = if (validMidGame) restoredCards else emptyList(),
             hasInProgressGame = validMidGame,
             isLevelComplete = false,
-            isTwoPlayerMode = false
+            isLevelFailed = false,
+            timeLimitSeconds = savedConfig.timeLimitSeconds,
+            timeRemainingSeconds = if (validMidGame) prefs.getInt("saved_time_left", savedConfig.timeLimitSeconds ?: 0) else 0,
+            moveLimit = savedConfig.moveLimit
         )
     }
 }
