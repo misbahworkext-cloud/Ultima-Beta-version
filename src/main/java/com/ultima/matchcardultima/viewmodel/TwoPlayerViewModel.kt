@@ -659,6 +659,7 @@ class TwoPlayerViewModel(application: Application) : AndroidViewModel(applicatio
             }
             TwoPlayerMode.TACTICAL_FIFTY -> "Points \u2022 A: ${uiState.roundPointsA}  vs  B: ${uiState.roundPointsB}"
             TwoPlayerMode.BLITZ -> "Levels \u2022 A: ${uiState.roundPointsA}  vs  B: ${uiState.roundPointsB}"
+            else -> ""
         }
 
         SoundManager.playSfx(if (winner == 0) SoundEffect.HATRIC else SoundEffect.COMPLETE)
