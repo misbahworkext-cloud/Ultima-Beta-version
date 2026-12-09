@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.ultima.matchcardultima.model.GameUiState
 import com.ultima.matchcardultima.model.ScreenRoute
 import com.ultima.matchcardultima.viewmodel.GameViewModel
+import com.ultima.matchcardultima.viewmodel.TwoPlayerViewModel
 import kotlinx.coroutines.delay
 
 /**
@@ -45,7 +46,10 @@ import kotlinx.coroutines.delay
  * from here based on the current ScreenRoute.
  */
 @Composable
-fun GameScreen(viewModel: GameViewModel) {
+fun GameScreen(
+    viewModel: GameViewModel,
+    twoPlayerViewModel: TwoPlayerViewModel
+) {
     val state = viewModel.uiState
 
     when (state.currentScreen) {
@@ -54,7 +58,10 @@ fun GameScreen(viewModel: GameViewModel) {
         ScreenRoute.SHOP -> UltimaShopScreen(state = state, viewModel = viewModel)
         ScreenRoute.GAME -> UltimaBoardScreen(state = state, viewModel = viewModel)
         ScreenRoute.LEADERBOARD -> UltimaLeaderboardScreen(state = state, viewModel = viewModel)
-        ScreenRoute.TWO_PLAYER -> TwoPlayerScreen(gameViewModel = viewModel)
+        ScreenRoute.TWO_PLAYER -> TwoPlayerScreen(
+            gameViewModel = viewModel,
+            tpViewModel = twoPlayerViewModel
+        )
     }
 }
 

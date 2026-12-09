@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ultima.matchcardultima.model.TwoPlayerMode
 import com.ultima.matchcardultima.model.TwoPlayerPhase
 import com.ultima.matchcardultima.model.TwoPlayerUiState
@@ -45,8 +44,10 @@ private val PlayerBColor = Color(0xFFF472B6)
  * Tactical 50 duel boards) and ROUND_OVER.
  */
 @Composable
-fun TwoPlayerScreen(gameViewModel: GameViewModel) {
-    val tpViewModel: TwoPlayerViewModel = viewModel()
+fun TwoPlayerScreen(
+    gameViewModel: GameViewModel,
+    tpViewModel: TwoPlayerViewModel
+) {
     val state = tpViewModel.uiState
 
     Box(
