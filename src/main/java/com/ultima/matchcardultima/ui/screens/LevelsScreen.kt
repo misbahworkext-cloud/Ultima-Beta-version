@@ -118,6 +118,7 @@ internal fun UltimaLevelsScreen(
                         stars = stars,
                         unlocked = levelNumber <= state.unlockedLevel,
                         isCurrent = levelNumber == state.unlockedLevel && stars == 0,
+                        unlockedLevel = state.unlockedLevel,
                         onClick = { viewModel.startPlay(levelNumber) }
                     )
                 }
@@ -169,6 +170,7 @@ private fun LevelCell(
     stars: Int,
     unlocked: Boolean,
     isCurrent: Boolean,
+    unlockedLevel: Int,
     onClick: () -> Unit
 ) {
     val gradient: Brush
@@ -181,7 +183,7 @@ private fun LevelCell(
             badge = "\u25B6"
             badgeColor = Color(0xFF7C2D12)
         }
-        stars > 0 || levelNumber < state.unlockedLevel -> {
+        stars > 0 || levelNumber < unlockedLevel -> {
             gradient = Brush.verticalGradient(listOf(Color(0xFF34D399), Color(0xFF047857)))
             badge = if (stars > 0) "\u2605".repeat(stars) else "\u2713"
             badgeColor = Color(0xFF064E3B)
