@@ -82,20 +82,6 @@ private enum class LaunchMode {
     SOLO
 }
 
-private val LEVEL_THEMES = listOf(
-    "Shadow Meadow",
-    "Astral Violet",
-    "Solar Ember",
-    "Emerald Grove",
-    "Deep Cosmos",
-    "Royal Arcane"
-)
-
-private fun themeForLevel(level: Int): String {
-    val safeIndex = ((level.coerceAtLeast(1) - 1) % LEVEL_THEMES.size)
-    return LEVEL_THEMES[safeIndex]
-}
-
 @Composable
 fun UltimaHomeScreen(
     state: GameUiState,
@@ -138,7 +124,7 @@ fun UltimaHomeScreen(
     val hasMidLevelProgress = state.hasInProgressGame && !state.isLevelComplete && state.cards.isNotEmpty()
     val targetPlayLevel = if (hasMidLevelProgress) activeLevel else state.unlockedLevel.coerceAtLeast(1)
     val actionTitle = if (hasMidLevelProgress) "CONTINUE" else "START"
-    val currentThemeName = themeForLevel(targetPlayLevel)
+    val currentThemeName = themeForLevel(targetPlayLevel).name
     val totalStars = state.levelStars.values.sum()
     val streakDays = state.streak.coerceAtMost(7)
 
